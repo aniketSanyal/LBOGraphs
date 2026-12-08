@@ -1,0 +1,17 @@
+\begin{tabular}{lccccc}
+\toprule
+system & fixed $t_r$ (4 blocks) & learnable $t_r$ (4 blocks) & change & learnable $t_r$ (1 block) & SFNO / FNO2d \\
+\midrule
+Sphere / Pendulum & .0045 & .0045 & 0\% & .0049 & SFNO .0262 \\
+Sphere / Duffing & .0044 & .0044 & 0\% & .0076 & SFNO .0266 \\
+Sphere / Diffusion & .0077 & .0075 & -3\% & .0061 & SFNO .0067 \\
+Sphere / React.-Diff. & .0078 & .0073 & -7\% & .0188 & SFNO .0071 \\
+Sphere / Beam & .556 & .516 & -7\% & .690 & SFNO .0672 \\
+\midrule
+Torus / Pendulum & .0049 & .0048 & 0\% & .0052 & FNO2d .0205 \\
+Torus / Duffing & .0044 & .0044 & 0\% & .0058 & FNO2d .0176 \\
+Torus / Diffusion & .0079 & .0077 & -3\% & .0057 & FNO2d .0188 \\
+Torus / React.-Diff. & .0078 & .0076 & -2\% & .0197 & FNO2d .0346 \\
+Torus / Beam & .581 & .561 & -3\% & .665 & FNO2d .205 \\
+\bottomrule
+\end{tabular}

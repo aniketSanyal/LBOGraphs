@@ -1,0 +1,19 @@
+\begin{tabular}{lccccccc}
+\toprule
+system & Ours (no ED) & Ours-ED & Ours-ED+skip & CNO & FNO (1D) & LNO & SFNO / FNO2d \\
+\midrule
+Sphere / Pendulum & .0314 & .0084 & .0045 & .0306 & \textbf{.0024} & .0306 & .0262 \\
+Sphere / Duffing & .0321 & .0083 & \textbf{.0044} & .0280 & .0066 & .0293 & .0266 \\
+Sphere / Diffusion & .0235 & .0073 & .0077 & .671 & .758 & .713 & \textbf{.0067} \\
+Sphere / React.-Diff. & .0272 & .0081 & .0078 & .681 & .778 & .717 & \textbf{.0071} \\
+Sphere / Beam & .562 & .625 & .556 & 1.32 & 2.06 & .983 & \textbf{.0672} \\
+\midrule
+Torus / Pendulum & .0358 & .0114 & .0049 & .0272 & \textbf{.0029} & .0248 & .0205 \\
+Torus / Duffing & .0390 & .0096 & \textbf{.0044} & .0262 & .0082 & .0319 & .0176 \\
+Torus / Diffusion & .0267 & .0085 & \textbf{.0079} & .299 & .611 & .734 & .0188 \\
+Torus / React.-Diff. & .0266 & .0108 & \textbf{.0078} & .306 & .603 & .712 & .0346 \\
+Torus / Beam & .591 & .586 & .581 & 1.02 & 1.51 & .988 & \textbf{.205} \\
+\midrule
+\textit{parameters} & \textit{4.9k} & \textit{66.2k} & \textit{70.4k} & \textit{107.7k} & \textit{287.6k} & \textit{1.3k} & \textit{304k / 894k} \\
+\bottomrule
+\end{tabular}

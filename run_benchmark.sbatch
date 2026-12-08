@@ -6,6 +6,8 @@
 #SBATCH --gres=gpu:1,VRAM:24G
 #SBATCH --mem=32G
 #SBATCH --time=08:00:00
+# node22 has Blackwell GPUs (sm_120); the venv's torch 2.5.1+cu121 has no kernels for them
+#SBATCH --exclude=node22
 #SBATCH --output=/storage/slurm/logs/slurm-%j.out
 #SBATCH --error=/storage/slurm/logs/slurm-%j.out
 
@@ -73,6 +75,13 @@ print("cuda build    :", torch.version.cuda)
 print("cuda available:", torch.cuda.is_available())
 if torch.cuda.is_available():
     print("gpu           :", torch.cuda.get_device_name(0))
+    major, minor = torch.cuda.get_device_capability(0)
+    # a GPU runs kernels built for its own major version and an equal or lower minor (sm_89 runs sm_86)
+    built = [a[3:] for a in torch.cuda.get_arch_list() if a.startswith("sm_")]
+    if not any(int(a[:-1]) == major and int(a[-1]) <= minor for a in built):
+        print(f"ERROR: this torch build has no kernels for sm_{major}{minor} "
+              f"(supports {', '.join(torch.cuda.get_arch_list())})")
+        sys.exit(1)
 else:
     print("WARNING: no GPU visible - running on CPU, this will be slow.")
 PYCHECK

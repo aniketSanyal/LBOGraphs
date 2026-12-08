@@ -1,0 +1,507 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{enumitem}
+\usepackage{adjustbox}
+\usepackage{float}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.8}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\setlist{itemsep=2pt,topsep=3pt}
+\setlength{\tabcolsep}{4.2pt}
+\definecolor{boxbg}{HTML}{EEF4FC}
+\definecolor{boxrule}{HTML}{2A78D6}
+\newcommand{\keybox}[1]{\par\noindent\fcolorbox{boxrule}{boxbg}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{#1}}\par\medskip}
+\newcommand{\R}{\mathbb{R}}
+
+\title{Heat-kernel neural operators on meshes:\\ learnable heat scales and an oscillatory kernel for the beam equation}
+\author{Benchmark report}
+\date{7 December 2026}
+
+\begin{document}
+\maketitle
+
+\keybox{\textbf{Summary.}
+\begin{itemize}[leftmargin=1.2em]
+\item Our encoder--decoder heat-kernel operator (Ours-ED+skip) is the best or close to the best model on the two ODE systems and the two diffusive PDEs. It fails on the beam equation (error 0.52--0.58), where SFNO reaches 0.067.
+\item Making the 12 heat times learnable changes little: errors fall by 0--7\%, and the times move by about $\pm10\%$.
+\item The beam solution operator is $\cos(0.2\,\lambda)$ per eigenmode, which no sum of decaying exponentials can represent. Adding six damped oscillatory terms $e^{-s\lambda}(A\cos\omega\lambda+B\sin\omega\lambda)$ to the heat kernel fixes this. Beam error drops to \textbf{0.0106} on the sphere (SFNO 0.067) and \textbf{0.0139} on the torus (FNO2d 0.205). The kernel learns the exact frequency $\omega=0.2$.
+\item The cost: on the other eight systems the oscillatory model is 1.4--1.7$\times$ worse than the learnable-time model trained with identical settings. Its training loss is about $2\times$ higher and still falling, so we attribute this to slower optimisation, not overfitting.
+\item The diffusion times and frequencies train at Adam step size $10^{-2}$; every other weight in every model trains at $10^{-3}$. Section~\ref{sec:lr} explains why and discusses fairness.
+\end{itemize}}
+
+\tableofcontents
+\bigskip
+
+%=====================================================================================================
+\section{Problem setup}
+%=====================================================================================================
+
+\subsection{Domains and discretisation}
+All systems live on two closed surfaces embedded in $\R^3$:
+\begin{itemize}
+\item \textbf{Sphere}: an icosphere of radius 1 with 3 subdivisions, $V=642$ vertices.
+\item \textbf{Torus}: major radius 1, minor radius 0.3, $40\times16$ sections, $V=640$ vertices.
+\end{itemize}
+The Laplace--Beltrami operator is the cotangent Laplacian with a lumped mass matrix, $\Delta \approx L = -M^{-1}S$. Here $S$ is the (positive semi-definite) stiffness matrix and $M=\mathrm{diag}(m_v)$ the vertex areas. Its eigenpairs solve the generalised problem
+\begin{equation}
+S\psi_k = \lambda_k M \psi_k,\qquad \psi_j^\top M \psi_k = \delta_{jk},\qquad 0=\lambda_0<\lambda_1\le\dots\le\lambda_{V-1},
+\end{equation}
+so $L\psi_k = -\lambda_k\psi_k$. The sphere has $\lambda_1 = 2.0$ (the exact $\ell(\ell+1)$ for $\ell=1$), $\lambda_{95}=79.5$ and $\lambda_{\max}=323.8$. The torus has $\lambda_1=1.03$ and $\lambda_{\max}=589.1$ (Figure~\ref{fig:spectrum}, right). A field $u$ on the vertices has coefficients $\hat u_k = \langle \psi_k,u\rangle_M = \sum_v \psi_k(v)\,m_v\,u(v)$.
+
+\subsection{Initial conditions}
+Every sample starts from smoothed white noise: $\xi\sim\mathcal N(0,I_V)$, $u_0 = e^{0.02 L}\xi$. The $M$-weighted mean is removed and the field rescaled so that $\max_v|u_0(v)|=1$. The ODE systems multiply this by an amplitude (2 for the pendulum, 1 for Duffing). There are 128 samples per system, 96 for training and 32 for testing.
+
+\subsection{The five systems and their solution operators}
+The task in each case is to learn the map $u_0\mapsto u(T)$ (the beam starts at rest).
+
+\paragraph{Pendulum (ODE at every vertex).}
+\begin{equation}
+\ddot\theta + 0.2\,\dot\theta + \sin\theta = 0,\qquad \theta(0)=2u_0(v),\ \dot\theta(0)=0,\qquad T=3.
+\end{equation}
+Each vertex evolves independently, so the solution operator is a \emph{pointwise} nonlinear map $u(T)(v) = F_{\mathrm{pend}}(u_0(v))$. It has no closed form; the data come from RK45 with tolerance $10^{-8}$.
+
+\paragraph{Duffing oscillator (ODE at every vertex).}
+\begin{equation}
+\ddot x + 0.2\,\dot x + x + x^3 = 0,\qquad x(0)=u_0(v),\ \dot x(0)=0,\qquad T=3,
+\end{equation}
+again a pointwise map $u(T)(v)=F_{\mathrm{duff}}(u_0(v))$.
+
+\paragraph{Diffusion.}
+\begin{equation}
+\partial_t u = D\,\Delta u,\quad D=0.1,\ T=1
+\qquad\Longrightarrow\qquad
+u(T) = \sum_k e^{-DT\lambda_k}\,\hat u_{0,k}\,\psi_k .
+\end{equation}
+This is a single heat kernel at time $DT=0.1$. It is linear and strongly low-pass: mode $k$ is damped by $e^{-0.1\lambda_k}$.
+
+\paragraph{Reaction--diffusion.}
+\begin{equation}
+\partial_t u = D\,\Delta u + k\,u^2,\qquad D=0.1,\ k=0.5,\ T=1,
+\end{equation}
+which is nonlinear with no closed form. Since $|u_0|\le1$, the reaction term is a moderate perturbation of diffusion.
+
+\paragraph{Beam (Euler--Bernoulli type).}
+\begin{equation}
+\rho A\,\partial_{tt} w = -EI\,\Delta^2 w,\quad EI=0.04,\ \rho A=1,\ w(0)=u_0,\ \partial_t w(0)=0,\ T=1 .
+\end{equation}
+Since $L^2\psi_k=\lambda_k^2\psi_k$, every mode is an undamped oscillator $\ddot{\hat w}_k = -(EI/\rho A)\lambda_k^2\hat w_k$, so
+\begin{equation}
+\boxed{\;w(T) = \sum_k \cos\!\big(\omega^\star\lambda_k\big)\,\hat u_{0,k}\,\psi_k,\qquad \omega^\star=\sqrt{EI/\rho A}\;T = 0.2\;}
+\end{equation}
+This closed form matches the RK45 data to $1.1\times10^{-3}$. The multiplier $\cos(0.2\lambda)$ does not decay: it oscillates between $\pm1$ over the whole spectrum (Figure~\ref{fig:spectrum}, left). High modes are kept at full amplitude with a mode-dependent sign.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{fig/samples_sphere.png}\\[2pt]
+\includegraphics[width=\linewidth]{fig/samples_torus.png}
+\caption{One sample of each system on the sphere (top) and torus (bottom), drawn from the same noise seed. Red is positive, blue negative; each column uses its own symmetric colour scale. Pendulum and Duffing transform the input value by value, so the pattern is kept but values are remapped (sign flips where the oscillator passes through zero). Diffusion and reaction--diffusion smooth the field to its lowest modes. The beam scrambles the pattern into a new rough field of comparable amplitude.}
+\label{fig:samples}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{fig/spectrum.png}
+\caption{Left: exact solution operators as multipliers of eigenmode $\lambda$ on the sphere. Diffusion is a single decaying exponential and lies inside the span of the 12 heat-basis curves (grey). The beam multiplier $\cos(0.2\lambda)$ oscillates over the whole spectrum and lies far outside that span. The dashed line marks the 96-mode truncation used by the original model. Right: the eigenvalues of both meshes.}
+\label{fig:spectrum}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\adjustbox{max width=\linewidth}{\input{tables/data_stats.tex}}
+\caption{How much each system changes its input, and the fraction of $u(T)$ (relative $M$-norm) that lies outside the first 96 eigenmodes. For pendulum, Duffing and beam, 21--31\% of the target is out of reach for any model restricted to 96 modes; for the diffusive systems it is $<0.03\%$.}
+\label{tab:data}
+\end{table}
+
+\paragraph{Error metric.} Inputs and targets are standardised with the training-set mean and standard deviation. The reported error is the relative $L^2$ error over the whole test set, $\|\hat Y-Y\|_2/\|Y\|_2$, at the last epoch.
+
+%=====================================================================================================
+\section{Model}
+%=====================================================================================================
+
+\subsection{The heat-kernel integral operator}\label{sec:op}
+A layer acts on a field with $C$ channels, $f\in\R^{V\times C}$. For each of $R=12$ heat times $t_r$ it builds the heat kernel matrix
+\begin{equation}
+K_r(v,u) = \sum_{k} \psi_k(v)\, e^{-t_r\lambda_k}\, \psi_k(u),
+\end{equation}
+and computes
+\begin{equation}\label{eq:layer}
+\mathcal K[f](v) \;=\; \sum_{r=1}^{R}\; \sum_{u} K_r(v,u)\, m_u\, \Big(\phi\big(f(v),f(u)\big)\odot f(u)\Big)\, W_r ,
+\end{equation}
+where
+\begin{itemize}
+\item $W_r\in\R^{C\times C}$ is a learned channel-mixing matrix per heat time;
+\item $\phi:\R^{2C}\to\R^C$ is a small MLP ($2C\to32\to C$, ReLU) that gates the message from vertex $u$ to vertex $v$;
+\item the sum over $k$ runs over the first 96 eigenmodes in the original model and over all $V$ modes in the oscillatory model.
+\end{itemize}
+Without the gate ($\phi\equiv1$), each channel pair gets the spectral multiplier
+\begin{equation}\label{eq:mult-heat}
+g(\lambda) = \sum_{r=1}^{12} W_r\, e^{-t_r\lambda},
+\end{equation}
+which is exactly the form of the diffusion solution, $e^{-0.1\lambda}$. The initial times are log-spaced between the shortest and longest scales the mesh resolves:
+\begin{equation}
+t_r = \exp\!\Big(\log\tfrac{1}{\lambda_{\max}} + \tfrac{r-1}{11}\big(\log\tfrac{3}{\lambda_1}-\log\tfrac{1}{\lambda_{\max}}\big)\Big),\qquad r=1,\dots,12,
+\end{equation}
+which gives $t\in[0.0031,\,1.5]$ on the sphere and $[0.0017,\,2.9]$ on the torus.
+
+\subsection{Encoder--decoder architecture}
+The operator layers sit inside the same lifting/projection structure that SFNO uses (Figure~\ref{fig:arch}). The input at every vertex is the standardised $u_0(v)$ plus the vertex coordinates $(x,y,z)/\max|x|$, so $C_{\mathrm{in}}=4$.
+\begin{align}
+f^{(0)}(v) &= W_{\mathrm{enc}}\,[u_0(v),x_v,y_v,z_v] + b_{\mathrm{enc}} && \text{(encoder, pointwise, } 4\to32)\\
+f^{(\ell+1)} &= \sigma\Big(\mathcal K^{(\ell)}[f^{(\ell)}] + W^{(\ell)}_{\mathrm{skip}} f^{(\ell)} + b^{(\ell)}\Big), \quad \ell=0,\dots,3 && \text{(4 blocks, width 32)}\\
+\hat u(T)(v) &= W_2\,\sigma\big(W_1 f^{(4)}(v)+b_1\big)+b_2 && \text{(decoder, pointwise, }32\to128\to1)
+\end{align}
+Here $\sigma$ is GELU, applied after blocks 1--3 but not after the last block.
+\begin{itemize}
+\item The \textbf{encoder} lifts the 4 input channels to a 32-dimensional feature at each vertex, so the integral operators work in a richer latent space than the single scalar input.
+\item The \textbf{decoder} maps the latent field back to the scalar output. It is a pointwise two-layer MLP and supplies the final nonlinearity.
+\end{itemize}
+None of these pointwise layers moves information between vertices; only $\mathcal K$ does.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=5mm and 6mm,
+  box/.style={draw, rounded corners=2pt, minimum height=9mm, align=center, font=\small, fill=#1},
+  box/.default=white,
+  arr/.style={-{Stealth[length=2mm]}, thick},
+]
+\node[box=gray!10] (in) {$u_0(v)$\\$(x,y,z)$\\[-1pt]{\scriptsize 4 ch}};
+\node[box=blue!8, right=of in] (enc) {Encoder\\{\scriptsize Linear $4\!\to\!32$}};
+\node[box=orange!12, right=12mm of enc, minimum width=24mm, minimum height=11mm] (K) {$\mathcal{K}^{(\ell)}$: heat-kernel\\integral operator};
+\node[box=green!10, below=7mm of K, minimum width=24mm] (skip) {skip: Linear $32\!\to\!32$\\{\scriptsize pointwise}};
+\node[draw, circle, inner sep=1pt, right=9mm of K] (plus) {$+$};
+\node[box=white, right=5mm of plus] (act) {GELU\\{\scriptsize (not after block 4)}};
+\node[box=blue!8, right=10mm of act] (dec) {Decoder\\{\scriptsize $32\!\to\!128\!\to\!1$}};
+\node[box=gray!10, right=of dec] (out) {$\hat u(T)(v)$};
+\coordinate (split) at ($(enc.east)!0.5!(K.west)$);
+\draw[arr] (in) -- (enc);
+\draw[thick] (enc) -- (split);
+\draw[arr] (split) -- (K);
+\draw[arr] (split) |- (skip);
+\draw[arr] (K) -- (plus);
+\draw[arr] (skip) -| (plus);
+\draw[arr] (plus) -- (act);
+\draw[arr] (act) -- (dec);
+\draw[arr] (dec) -- (out);
+\node[draw, dashed, rounded corners, inner sep=3mm, fit=(K)(skip)(plus)(act), label={[font=\small]above:block $\ell$, repeated $4\times$ (width 32)}] {};
+\draw[arr, gray] (act.south) -- ++(0,-21mm) -| node[pos=0.25, below, font=\scriptsize, text=gray] {output feeds the next block} ($(split)+(-2mm,-3mm)$);
+\end{tikzpicture}
+
+\vspace{4mm}
+\adjustbox{max width=\linewidth}{%
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, minimum height=8mm, align=center, font=\small, fill=#1},
+  box/.default=white, arr/.style={-{Stealth[length=2mm]}, thick}, node distance=4mm and 5mm]
+\node[box=gray!10] (f) {$f\in\R^{V\times32}$};
+\node[box=white, right=of f] (pair) {gated messages\\$g(u)=\phi(f(v),f(u))\odot f(u)$};
+\node[box=white, right=of pair] (proj) {project onto modes:\\$\hat g_k=\sum_u\psi_k(u)\,m_u\,g(u)$};
+\node[box=orange!12, right=of proj] (mult) {multiply mode $k$ by\\$\sum_r e^{-t_r\lambda_k}W_r$ \;(+ osc. terms)};
+\node[box=white, right=of mult] (back) {synthesise:\\$\sum_k\psi_k(v)\,\cdot$};
+\draw[arr] (f)--(pair); \draw[arr] (pair)--(proj); \draw[arr] (proj)--(mult); \draw[arr] (mult)--(back);
+\end{tikzpicture}}
+\caption{Top: Ours-ED+skip. The encoder and decoder act on each vertex separately; information moves between vertices only through the integral operators $\mathcal K^{(\ell)}$. The skip path adds a pointwise linear map of the block input. Bottom: what one integral operator computes. The learnable times $t_r$ and the oscillatory terms change only the orange box.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{The skip connection}
+Each block adds a pointwise linear map of its input, $W_{\mathrm{skip}}^{(\ell)}f^{(\ell)}(v)+b^{(\ell)}$, before the activation. This is the $1\times1$ convolution ($w_0,\dots,w_3$) of FNO and SFNO. It does three things:
+\begin{enumerate}
+\item \textbf{It carries information the kernel cannot.} The integral operator sees only the modes in its basis. With 96 modes, 21--31\% of the pendulum, Duffing and beam targets lie outside that basis (Table~\ref{tab:data}). The skip path is the only way for local, high-frequency content to pass through a block.
+\item \textbf{It provides pointwise maps for free.} Pendulum and Duffing are pointwise maps $u(T)(v)=F(u_0(v))$. Encoder, skips, GELUs and decoder together form a pointwise MLP that can represent $F$ directly, without routing it through a non-local kernel.
+\item \textbf{It eases optimisation}, as residual-style connections do: each block computes ``kernel term + linear map of the input'', so a block can start near a linear function of its input.
+\end{enumerate}
+The data show the effect: adding the skip lowers the pendulum error from 0.0084 to 0.0045 on the sphere and from 0.0114 to 0.0049 on the torus (Table~\ref{tab:main}).
+
+\subsection{Learnable heat scales (LT)}
+In the original model the 12 times $t_r$ are fixed buffers. In the LT variant they are parameters, stored as logarithms so that they stay positive:
+\begin{equation}
+t_r^{(\ell)} = \exp\big(\tau_r^{(\ell)}\big),\qquad \tau^{(\ell)}_r \text{ learned, initialised at } \log t_r \text{ (same grid as above)} .
+\end{equation}
+Every block has its own 12 times, so the model gains $4\times12=48$ parameters. At initialisation it is identical to the fixed model (same weights, same seed). The motivation was that diffusion needs a single time $DT=0.1$: with a fixed grid the weights must build $e^{-0.1\lambda}$ from neighbouring exponentials, which needs large, cancelling coefficients. A learnable time could move onto $0.1$ directly.
+
+\subsection{The oscillatory extension of the heat kernel}\label{sec:osc}
+To represent the beam, the spectral multiplier~\eqref{eq:mult-heat} is extended with $P=6$ damped oscillatory terms (\texttt{oscillatory\_kernel.py}):
+\begin{equation}\label{eq:mult-osc}
+\boxed{\;g(\lambda) \;=\; \sum_{r=1}^{12} W_r\, e^{-t_r\lambda} \;+\; \sum_{p=1}^{6} e^{-s_p\lambda}\Big(A_p\cos(\omega_p\lambda) + B_p\sin(\omega_p\lambda)\Big)\;}
+\end{equation}
+with, per block:
+\begin{itemize}
+\item heat times $t_r=e^{\tau_r}$ (learned, as in LT) and channel matrices $W_r\in\R^{32\times32}$;
+\item frequencies $\omega_p$ (learned directly; the sign is free since $B_p$ absorbs it);
+\item damping rates $s_p=e^{\sigma_p}\ge0$ (learned in log form);
+\item cosine and sine channel matrices $A_p,B_p\in\R^{32\times32}$.
+\end{itemize}
+The frequency multiplies $\lambda$, not $\sqrt\lambda$ or $\lambda^2$. This is what the beam needs, since its multiplier is $\cos(\omega^\star\lambda)$. Diffusion is the special case $W=1$, $t=0.1$, $A=B=0$. The undamped beam is a single oscillatory term with $\omega=0.2$, $A=1$, $B=0$, $s=0$; we checked that setting these values by hand reproduces the RK45 beam data to $1.1\times10^{-3}$.
+
+The full layer is equation~\eqref{eq:layer} with the 12 heat kernels replaced by the $12+2\cdot6=24$ kernel matrices
+\begin{equation}
+K^{\mathrm{heat}}_r = \Psi\,\mathrm{diag}(e^{-t_r\lambda})\,\Psi^\top,\quad
+K^{\cos}_p = \Psi\,\mathrm{diag}(e^{-s_p\lambda}\cos\omega_p\lambda)\,\Psi^\top,\quad
+K^{\sin}_p = \Psi\,\mathrm{diag}(e^{-s_p\lambda}\sin\omega_p\lambda)\,\Psi^\top,
+\end{equation}
+each with its own channel matrix ($W_r$, $A_p$ or $B_p$). The model always uses all $V$ eigenmodes, because the beam keeps its high modes (31\% of the sphere target lies beyond mode 96).
+
+\paragraph{Initialisation.}
+\begin{itemize}
+\item Heat times: the same log grid as above.
+\item Frequencies: linearly spaced so that the phase of the first non-constant mode covers $0.1$ to $1$\,rad, i.e. $\omega_p\lambda_1 \in\{0.1,0.28,\dots,1\}$. That gives $\omega\in\{0.05,0.14,0.23,0.32,0.41,0.50\}$ on the sphere and $\{0.097,0.27,\dots,0.97\}$ on the torus.
+\item Damping: $s_p=10^{-4}$, i.e. nearly undamped.
+\item Channel matrices: Xavier-uniform.
+\end{itemize}
+A log-spaced frequency grid, our first proposal, failed in a single-layer test (error 0.39--0.47). The reason is that the loss is very non-convex in $\omega$: as a function of $\omega$, mode $\lambda$ contributes a term with period $2\pi/\lambda$, so the landscape ripples on a scale of a few hundredths. A term converges to $0.2$ only if it starts within about $0.05$ of it. The linear grid puts a term at $0.23$ (sphere) and $0.27$ (torus).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+model & modes & learned scalars per block & parameters & kernel matrices per block \\
+\midrule
+Ours-ED+skip (fixed $t_r$) & 96 & -- & 70\,433 & 12 \\
+Ours-ED+skip-LT & 96 or all & 12 ($\tau_r$) & 70\,481 & 12 \\
+Ours-ED+skip-osc & all & 24 ($\tau_r,\omega_p,\sigma_p$) & 119\,681 & 24 \\
+SFNO / FNO2d & -- & -- & 304\,129 / 893\,537 & -- \\
+\bottomrule
+\end{tabular}
+\caption{Model sizes. The oscillatory model has $1.7\times$ the parameters of LT because each oscillatory term brings two $32\times32$ matrices.}
+\label{tab:params}
+\end{table}
+
+%=====================================================================================================
+\section{Training and the scale learning rate}\label{sec:lr}
+%=====================================================================================================
+
+\paragraph{Protocol, identical for every model.}
+\begin{itemize}
+\item Loss: MSE on the standardised targets.
+\item Optimiser: Adam, learning rate $10^{-3}$, halved every 250 epochs (StepLR).
+\item Budget: 1000 epochs at batch size 32 on 96 training samples, so 3 steps per epoch and \textbf{3000 optimiser steps} in total.
+\item Seed 0 for every run.
+\end{itemize}
+
+\paragraph{What the new setting is.} For LT and the oscillatory model we split the parameters into two Adam parameter groups:
+\begin{center}\small
+\begin{tabular}{lll}
+\toprule
+group & parameters & step size \\
+\midrule
+spectral scales & $\tau_r=\log t_r$, $\omega_p$, $\sigma_p=\log s_p$ (48 numbers in LT, 96 in osc) & $10^{-3}$ or $10^{-2}$ (\texttt{SCALE\_LEARNING\_RATE}) \\
+everything else & $W_r,A_p,B_p$, gate MLP $\phi$, encoder, skips, decoder & $10^{-3}$ (unchanged) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Both groups follow the same halving schedule. With \texttt{SCALE\_LEARNING\_RATE} unset, the scales use $10^{-3}$, as in all earlier runs.
+
+\paragraph{Why the scales need a larger step.} Adam normalises every coordinate by its gradient's running RMS, so each step moves a parameter by at most about the learning rate, whatever the size of the gradient. Over the whole schedule the total distance a parameter can travel is therefore bounded by
+\begin{equation}
+\sum_{\text{steps}}\eta_k \;=\; 750\,\eta\,\big(1+\tfrac12+\tfrac14+\tfrac18\big) \;\approx\; 1.4\times10^{3}\,\eta .
+\end{equation}
+\begin{itemize}
+\item At $\eta=10^{-3}$ that bound is $1.4$. A log-time can change by at most a factor $e^{1.4}\approx4$, and that only if its gradient never changes sign.
+\item The weights $W_r$ are many small numbers that each need only small changes, so this bound does not limit them.
+\item The scales are few, and each one sets \emph{where in the spectrum} a whole term acts. Moving a frequency from $0.27$ to $0.20$, or a time by a factor of 3, takes many consistent steps.
+\item The frequency landscape is rippled, so gradient signs flip often and the actual travel is far below the bound.
+\end{itemize}
+Empirically, at $10^{-3}$ the times moved only $\pm10$--15\% and the torus beam frequencies stopped at 0.23--0.26. At $10^{-2}$ the bound is about 14 and the scales do move: times change by $0.3$--$3\times$ (Table~\ref{tab:scales}), and the torus frequencies reach $0.200$--$0.206$ (Table~\ref{tab:freqs}). The weights stay at $10^{-3}$, so the rest of the network trains exactly as before.
+
+\paragraph{Why the baselines do not have this setting.} The setting applies only to parameters that place a kernel term in the spectrum.
+\begin{itemize}
+\item \textbf{SFNO, FNO2d, FNO (1D), CNO.} All their trainable parameters are weights: lifting and projection layers, spectral weights on a \emph{fixed} set of Fourier modes or spherical-harmonic degrees, convolution kernels and pointwise skips. These correspond to our $W_r,A_p,B_p$, gate MLP, encoder and decoder, which train at $10^{-3}$ in every run. Their set of frequencies is fixed by the architecture (e.g.\ SH degrees $\ell\le16$ in SFNO, 12 Fourier modes per direction in FNO2d), just like our fixed eigenbasis. They have nothing for a scale learning rate to act on, so setting it changes nothing for them.
+\item \textbf{LNO is an exception.} The Laplace neural operator parametrises its kernel by learnable complex poles $\mu_n$ and residues, $K(s)=\sum_n\beta_n/(s-\mu_n)$. A pole is exactly this kind of parameter: its real part is a decay rate and its imaginary part a frequency. In our runs the poles trained at $10^{-3}$ with the rest of LNO. LNO fails on all three PDE systems (errors 0.71--0.99), most likely because it works on the 1D vertex ordering, not because of its pole step size. Strictly, however, a pole learning rate of $10^{-2}$ should also be tried for LNO.
+\end{itemize}
+A second fairness question is tuning effort. We tuned one step size for our model and none for the baselines. A global learning-rate sweep for every model (e.g.\ $\{3\times10^{-4},10^{-3},3\times10^{-3},10^{-2}\}$ on \emph{all} weights) would remove that asymmetry. It has not been run.
+
+%=====================================================================================================
+\section{Results}
+%=====================================================================================================
+
+\subsection{The original benchmark}
+\begin{table}[H]
+\centering\small
+\adjustbox{max width=\linewidth}{\input{tables/main.tex}}
+\caption{Final test error, all models, fixed heat times, 96 modes, 4 blocks, Adam $10^{-3}$ (jobs 2016358--2016367). Bold marks the best per row. ``Ours (no ED)'' is the operator stack without encoder/decoder (latent width 8). FNO, CNO and LNO run on the 1D vertex ordering.}
+\label{tab:main}
+\end{table}
+\begin{itemize}
+\item The encoder--decoder lowers the error of our operator 3--4$\times$ on every system except the beam; the skip connection halves it again on the ODE systems.
+\item On the ODEs, the 1D FNO is best on the pendulum and Ours-ED+skip on Duffing. Because the map is pointwise, the vertex ordering does no harm.
+\item FNO, CNO and LNO fail on every PDE (errors 0.3--2.1).
+\item On diffusion and reaction--diffusion, Ours-ED+skip and SFNO are within 15\% of each other on the sphere; on the torus ours is 2--4$\times$ better than FNO2d.
+\item On the beam, all our variants fail ($\approx0.56$) while SFNO reaches 0.067 and FNO2d 0.205.
+\end{itemize}
+
+\subsection{Learnable heat times}
+\begin{table}[H]
+\centering\small
+\adjustbox{max width=\linewidth}{\input{tables/lt_mesh.tex}}
+\caption{Fixed vs learnable heat times, mesh basis, 96 modes, scale lr $10^{-3}$ (jobs 2066337--2066356). The 1-block runs have no fixed-time counterpart on the mesh.}
+\label{tab:lt}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\adjustbox{max width=\linewidth}{\input{tables/sh.tex}}
+\caption{Spherical-harmonic variants on the sphere: real SH up to degree 9 (100 modes) sampled at the mesh vertices (``SH''), or on SFNO's Gauss--Legendre grid (``SH grid''), with fixed or learnable times.}
+\label{tab:sh}
+\end{table}
+
+\begin{itemize}
+\item Learnable times change the 4-block results by 0 to $-7\%$, in both bases (Tables~\ref{tab:lt},~\ref{tab:sh}). The times move only $\pm10$--15\% at step size $10^{-3}$ (Table~\ref{tab:scales}).
+\item With a single block, learnable times give the best diffusion results so far: 0.0056 on the sphere (SH basis, vs SFNO 0.0067) and 0.0057 on the torus.
+\item The single block loses on reaction--diffusion (0.019) and on the ODEs, which need depth.
+\item Learnable times do not help the beam. This is expected: no choice of times turns a sum of decaying exponentials into $\cos(0.2\lambda)$.
+\end{itemize}
+
+\subsection{Oscillatory kernel at scale learning rate $10^{-3}$}
+\begin{table}[H]
+\centering\small
+\adjustbox{max width=\linewidth}{\input{tables/osc_lr3.tex}}
+\caption{The oscillatory model (all modes) against the fixed and LT models (96 modes), every parameter at $10^{-3}$ (jobs 2066597--2066606). ``osc vs LT'' is the relative change.}
+\label{tab:osc3}
+\end{table}
+\begin{itemize}
+\item \textbf{Beam:} the error falls from 0.52 to 0.012 on the sphere and from 0.56 to 0.020 on the torus.
+\item \textbf{The other eight systems:} the error roughly doubles (+44\% to +178\% vs LT).
+\item This comparison mixes two changes: the kernel and the number of modes (all vs 96). The next experiment separates them.
+\end{itemize}
+
+\subsection{Matched comparison: all modes, scale learning rate $10^{-2}$ for both}
+\begin{table}[H]
+\centering\small
+\adjustbox{max width=\linewidth}{\input{tables/final.tex}}
+\caption{Main comparison. Columns 2--4 are the original runs (Table~\ref{tab:main}); LT and osc are shown at scale lr $10^{-3}$ and $10^{-2}$. The two $10^{-2}$ columns (``LT all, $10^{-2}$'' and ``osc $10^{-2}$'') share every setting: all eigenmodes, scales at $10^{-2}$, all other weights at $10^{-3}$, 1000 epochs (jobs 2067101--2067120). Bold marks the best per row.}
+\label{tab:final}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{fig/summary.png}
+\caption{Final test error per system (log scale) for the strongest baselines and our three main variants. The oscillatory model (blue) is the only model under 0.015 on both beams. On the other systems it sits slightly above the LT model and the fixed model.}
+\label{fig:summary}
+\end{figure}
+
+What the matched comparison shows:
+\begin{enumerate}
+\item \textbf{The oscillatory terms solve the beam.} With identical settings, LT stays at 0.47--0.53 and the oscillatory model reaches 0.0106 (sphere) and 0.0139 (torus). That is 6$\times$ better than SFNO and 15$\times$ better than FNO2d. Using all modes does not help LT on the beam, which rules out the mode count as the explanation.
+\item \textbf{The exact frequency is recovered} (Figure~\ref{fig:freq}, Table~\ref{tab:freqs}).
+\begin{itemize}
+\item On the sphere, every block places one or two terms at $\omega=0.19$--$0.21$.
+\item On the torus at $10^{-2}$, blocks 1--3 learn a harmonic series, $\omega\approx0.20,\,0.40,\,0.57$--$0.60,\,0.76$--$0.77,\,0.96$--$1.00$. At $10^{-3}$ the same terms stopped at 0.23--0.26 and the error was 0.020 instead of 0.014.
+\item The higher harmonics are plausibly how the network combines blocks: products of $\cos(0.2\lambda)$ terms through the gates and GELUs generate multiples of $0.2$. This is a hypothesis, not tested.
+\end{itemize}
+\item \textbf{The larger step improves both models.} It lowers the oscillatory model's error by 9--32\% on every system. LT with all modes at $10^{-2}$ also improves on diffusion: sphere 0.0065 and reaction--diffusion 0.0062, now ahead of SFNO's 0.0067 and 0.0071.
+\item \textbf{Using all modes hurts LT on the ODEs}: 9--34\% worse than with 96 modes.
+\item \textbf{The oscillatory model is still 1.4--1.7$\times$ worse than LT on the eight non-beam systems.}
+\begin{itemize}
+\item It still beats SFNO and FNO2d everywhere except sphere diffusion (0.0092 vs 0.0067) and sphere reaction--diffusion (0.0099 vs 0.0071).
+\item The 1D FNO stays best on the pendulum (0.0024/0.0029).
+\end{itemize}
+\end{enumerate}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{fig/frequencies.png}
+\caption{Beam: the six frequencies of each block before (grey ticks) and after training, at scale lr $10^{-3}$ (yellow) and $10^{-2}$ (blue). The orange line is the exact $\omega^\star=0.2$.}
+\label{fig:freq}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\adjustbox{max width=\linewidth}{\input{tables/freqs.tex}}
+\caption{Learned beam frequencies per block, sorted. Bold: within $0.012$ of $\omega^\star=0.2$. Initial values: sphere $0.05,0.14,0.23,0.32,0.41,0.50$; torus $0.097,0.27,0.45,0.62,0.79,0.97$.}
+\label{tab:freqs}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\adjustbox{max width=\linewidth}{\input{tables/scales.tex}}
+\caption{How far the scales moved during training. Times as learned/initial ratio (range over the 48 times of the 4 blocks); dampings in absolute value (initial $10^{-4}$).}
+\label{tab:scales}
+\end{table}
+
+%=====================================================================================================
+\section{Why the oscillatory kernel is worse on the other systems}\label{sec:why}
+%=====================================================================================================
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{fig/curves.png}
+\caption{Test error during training on three sphere systems. On the beam only the oscillatory models learn. On the pendulum and diffusion the oscillatory models (blue, green) start like LT but fall more slowly, and are still falling at epoch 1000.}
+\label{fig:curves}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\adjustbox{max width=\linewidth}{\input{tables/train.tex}}
+\caption{Matched runs (all modes, scale lr $10^{-2}$): final training loss of LT and of the oscillatory model, and the oscillatory model's test error at epochs 500, 750 and 1000.}
+\label{tab:train}
+\end{table}
+
+\paragraph{Observation: it is under-trained, not overfitting.} The gap between the oscillatory model and LT is already present in the \emph{training} loss, which is 1.6--2.5$\times$ higher (Table~\ref{tab:train}). Overfitting would show the opposite: lower training loss and higher test error. The oscillatory model's test error is also still falling steadily at epoch 1000 (e.g.\ 0.0103 $\to$ 0.0085 $\to$ 0.0077 on the sphere pendulum at epochs 500, 750 and 1000), and falling faster than LT's (Figure~\ref{fig:curves}). Within the same 3000 steps it simply reaches a worse point. The hypotheses below are about \emph{why} it optimises more slowly.
+
+\paragraph{H1: the oscillatory terms are all-pass at initialisation.}
+\begin{itemize}
+\item A heat term $e^{-t\lambda}$ is a low-pass filter: it suppresses the noisy high modes of its input.
+\item An oscillatory term with $s=10^{-4}$ is not: $e^{-s\lambda}\ge0.94$ even at $\lambda_{\max}=589$, and $|\cos|$, $|\sin|$ do not decay. The term is essentially an orthogonal operator acting on all 640 modes.
+\item With Xavier-initialised $A_p,B_p$, each block therefore starts by passing random-signed copies of every mode, including the rough part of the input and of the latent features, to all output channels.
+\item For diffusion the exact operator kills these modes, and for the ODEs the right operator is local (handled by the skip). In both cases the network must first learn $A_p,B_p\approx0$, or cancel these terms against each other, before it can fit the target.
+\item Supporting evidence: at scale lr $10^{-2}$ the dampings grow from $10^{-4}$ to $10^{-2}$--$5\times10^{-2}$ in some terms (Table~\ref{tab:scales}). That switches off the high modes ($e^{-0.03\cdot300}\approx10^{-4}$). The oscillatory model improved on every system in those runs. That is consistent with H1 but does not prove it, because the times and frequencies got the larger step at the same time.
+\end{itemize}
+
+\paragraph{H2: the damping is hard to learn at the default step size.} The gradient with respect to $\sigma_p=\log s_p$ is proportional to $s_p\lambda$, which is tiny when $s_p=10^{-4}$. At $10^{-3}$ the dampings barely moved ($0.7$--$2\times10^{-4}$ everywhere). The mechanism the model would use to turn an unneeded oscillation into a harmless low-pass term is nearly frozen. This is a consequence of the initialisation, not of the kernel form.
+
+\paragraph{H3: using all modes hurts the ODEs even without oscillatory terms.} LT with all modes is 9--34\% worse than LT with 96 modes on pendulum and Duffing (Table~\ref{tab:final}). The pendulum and Duffing maps are pointwise; the encoder, skips and decoder handle them. The kernel's useful contribution is small, and with 640 modes its shortest heat times give nearly delta-like kernels whose output must be balanced against the skip path. This accounts for part of the gap to the original 96-mode model, but not the gap between the oscillatory model and LT-all, which share the mode count.
+
+\paragraph{H4: twice the kernel terms with the same budget.} The oscillatory model has 24 kernel terms per block instead of 12 and $1.7\times$ the parameters. Many of these terms are not needed for a given system: in non-beam runs the frequencies barely move, and the lowest one often collapses to $\omega\approx0$, where it duplicates a heat term. The redundancy makes the problem worse conditioned, which is consistent with the slower decrease of the training loss.
+
+\paragraph{H5: the frequency landscape is rugged.} The loss oscillates in $\omega$ on a scale of a few hundredths, so unneeded frequencies receive gradients of changing sign. With the 10$\times$ larger step they wander more. This adds noise to training but does not by itself explain a $2\times$ higher training loss.
+
+\paragraph{Tests that would separate these hypotheses} (all within the same 1000-epoch budget):
+\begin{enumerate}
+\item \textbf{Zero-initialise $A_p,B_p$.} The model then starts exactly as LT and adds oscillation only where it lowers the loss. If H1 is the main cause, the non-beam errors should drop to LT's level while the beam result stays.
+\item \textbf{Initialise the damping larger}, e.g.\ $s_p$ such that $e^{-s_p\lambda_{\max}}=0.1$ (tests H1 and H2). The beam would then need to learn $s_p\to0$, which the log parametrisation allows at $10^{-2}$.
+\item \textbf{Fewer oscillatory terms} (2 instead of 6), to test H4. The beam needs one per block.
+\item \textbf{A global learning-rate sweep for every model}, as noted in Section~\ref{sec:lr}.
+\end{enumerate}
+
+%=====================================================================================================
+\section{Caveats}
+%=====================================================================================================
+\begin{itemize}
+\item Every number is a single seed (seed 0) with 32 test samples. Differences under about 5\% (e.g.\ most LT vs fixed comparisons) should not be read as real without repeats.
+\item The baselines were tuned only at learning rate $10^{-3}$, and LNO's poles were not given the larger step (Section~\ref{sec:lr}).
+\item The error is measured at the last epoch. Some baselines have a better earlier epoch (FNO2d torus beam: best 0.143, final 0.205); reporting best-epoch errors would favour them on the beam.
+\item All models train for the same 1000 epochs (3000 steps). The oscillatory model is still improving at the end. Training it longer would be an unfair comparison unless every model gets the same budget.
+\end{itemize}
+
+\appendix
+\section{Run index}
+\begin{center}\small
+\begin{tabular}{ll}
+\toprule
+jobs & content \\
+\midrule
+2016358--2016367 & all baselines and fixed-time Ours variants, 96 modes, 4 blocks \\
+2034044 & Ours-ED+skip-SH, fixed times, 4 blocks (sphere) \\
+2035029, 2035985, 2035987, 2037538--9 & Ours-ED+skip-SHgrid (sphere) \\
+2037620, 2037621 & Ours-ED+skip-SH, fixed times, 1 block (sphere diff., react.-diff.) \\
+2066337--2066346 / 2066347--2066356 & Ours-ED+skip-LT, mesh, 96 modes, 4 blocks / 1 block \\
+2066581--2066585 / 2066586--2066590 & Ours-ED+skip-SH-LT, 4 blocks / 1 block \\
+2066597--2066606 & Ours-ED+skip-osc, all modes, scale lr $10^{-3}$ \\
+2067101--2067110 & Ours-ED+skip-LT, all modes, scale lr $10^{-2}$ (\texttt{RUN\_TAG=scalelr}) \\
+2067111--2067120 & Ours-ED+skip-osc, all modes, scale lr $10^{-2}$ (\texttt{RUN\_TAG=scalelr}) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Result files: \texttt{cluster\_results/results/ed\_benchmark\_*\_<job>.json}. Tables are generated from them by \texttt{report/osc/gen\_tables.py}, figures by \texttt{report/osc/figures\_osc.py}.
+
+\end{document}

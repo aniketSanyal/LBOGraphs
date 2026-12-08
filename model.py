@@ -14,18 +14,24 @@ class HeatKernel(nn.Module):
         mass: ArrayLike,
         in_channels: int,
         out_channels: int,
-        diffusion_times: Sequence[float] | ArrayLike 
+        diffusion_times: Sequence[float] | ArrayLike,
+        learnable_times: bool = False,
     ):
         """
         self notes
-        
+
         eigenvalues: these are the eigenvalues of the Laplacian
-        
+
         eigenvectors: eigenvectors of the Laplacian
-        
+
         mass: due to uneven discretization/ uneven mesh, different vertices have different mass so reweighting them - ask if needed
-        
+
         n_basis: the basis functions we are using
+
+        diffusion_times: the heat scales t_r (initial values when learnable_times=True)
+
+        learnable_times: False keeps t_r fixed (buffer "times"). True trains them,
+            parametrised as t_r = exp(log_times_r) so they stay positive.
         """
         super().__init__()
         self.n_modes = eigenvalues.numel()
@@ -49,10 +55,16 @@ class HeatKernel(nn.Module):
             diffusion_times,
             dtype=torch.float32,
         ).flatten()
-        self.register_buffer(
-            "times",
-            times
-        )
+        self.learnable_times = learnable_times
+        if learnable_times:
+            if (times <= 0).any():
+                raise ValueError("learnable diffusion times must start positive")
+            self.log_times = nn.Parameter(times.log())
+        else:
+            self.register_buffer(
+                "times",
+                times
+            )
         self.n_diffusion_scales = times.numel()
 
         self.coefficients = nn.Parameter(
@@ -66,13 +78,19 @@ class HeatKernel(nn.Module):
         for time_scale in range(self.n_diffusion_scales):
             nn.init.xavier_uniform_(self.coefficients[time_scale])    
             
+    def diffusion_times(self) -> torch.Tensor:
+        """
+        Current heat scales t_r, [R]
+        """
+        return self.log_times.exp() if self.learnable_times else self.times
+
     def exp_basis(self) -> torch.Tensor:
         """
         E[r, k] = exp(-t_r * \\lambda_k)
         """
-        
+
         return torch.exp(
-            -self.times[:, None] * self.eigenvalues[None, :]
+            -self.diffusion_times()[:, None] * self.eigenvalues[None, :]
         )
         
     def heat_kernel_matrices(self) -> torch.Tensor:

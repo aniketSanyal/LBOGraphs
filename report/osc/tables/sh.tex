@@ -1,0 +1,12 @@
+\begin{tabular}{lccccccc}
+\toprule
+ & mesh, fixed & SH, fixed & SH grid, fixed & SH, learnable & SH, fixed & SH, learnable & \\
+Sphere & \multicolumn{4}{c}{4 blocks} & \multicolumn{2}{c}{1 block} & SFNO \\
+\midrule
+Pendulum & .0045 & .0044 & .0263 & \textbf{.0043} & -- & .0048 & .0262 \\
+Duffing & \textbf{.0044} & \textbf{.0044} & .0264 & \textbf{.0044} & -- & .0074 & .0266 \\
+Diffusion & .0077 & .0077 & .0097 & .0075 & .0067 & \textbf{.0056} & .0067 \\
+Reaction-Diffusion & .0078 & .0076 & .0098 & .0072 & .0188 & .0187 & \textbf{.0071} \\
+Beam & .556 & .534 & .533 & .521 & -- & .676 & \textbf{.0672} \\
+\bottomrule
+\end{tabular}
