@@ -1,0 +1,16 @@
+% SFNO trained on Gauss-Legendre grid data (spherical-harmonic ICs, exact spectral targets).
+% Source: cluster_results/results/grid_benchmark_noise_2093216.json (job 2093216, 1000 epochs).
+% grid: 32 held-out grid samples, area-weighted relative L2.
+% mesh: same model on the mesh benchmark's 32 test samples (vertex -> grid LSQ fit, grid -> vertex synthesis).
+% oracle: exact grid operator applied to the mesh test inputs, scored against the mesh targets.
+\begin{tabular}{lcccc}
+\toprule
+system & grid test & mesh test & oracle (mesh) & final train loss \\
+\midrule
+Sphere / Pendulum & .0057 & .0378 & .0258 & $2.5\times10^{-5}$ \\
+Sphere / Duffing & .0064 & .0380 & .0258 & $3.5\times10^{-5}$ \\
+Sphere / Diffusion & .0013 & .0149 & .0132 & $1.3\times10^{-6}$ \\
+Sphere / React.-Diff. & .0020 & .0153 & .0134 & $2.9\times10^{-6}$ \\
+Sphere / Beam & .0025 & .781 & .782 & $4.7\times10^{-6}$ \\
+\bottomrule
+\end{tabular}
