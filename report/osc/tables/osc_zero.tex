@@ -1,0 +1,21 @@
+\begin{tabular}{lccccc}
+\toprule
+ & baseline & LT (all modes) & \multicolumn{3}{c}{osc (all modes)} \\
+\cmidrule(lr){3-3}\cmidrule(lr){4-6}
+system & SFNO/FNO2d & $10^{-2}$ & $10^{-3}$ & $10^{-2}$ & $10^{-2}$, zero init \\
+\midrule
+Sphere / Pendulum & .0262 & .0049 & .0096 & .0077 & \textbf{.0043} \\
+Sphere / Duffing & .0266 & .0048 & .0097 & .0078 & \textbf{.0046} \\
+Sphere / Diffusion & .0067 & .0065 & .0108 & .0092 & \textbf{.0059} \\
+Sphere / React.-Diff. & .0071 & \textbf{.0062} & .0109 & .0099 & .0063 \\
+Sphere / Beam & .0672 & .528 & .0124 & .0106 & \textbf{.0077} \\
+\midrule
+Torus / Pendulum & .0205 & .0056 & .0118 & .0091 & \textbf{.0045} \\
+Torus / Duffing & .0176 & .0059 & .0121 & .0098 & \textbf{.0047} \\
+Torus / Diffusion & .0188 & \textbf{.0069} & .0138 & .0102 & .0105 \\
+Torus / React.-Diff. & .0346 & \textbf{.0077} & .0148 & .0108 & .0083 \\
+Torus / Beam & .205 & .468 & .0204 & .0139 & \textbf{.0105} \\
+\midrule
+\textit{parameters} & \textit{304k / 894k} & \textit{70.5k} & \textit{119.7k} & \textit{119.7k} & \textit{119.7k} \\
+\bottomrule
+\end{tabular}

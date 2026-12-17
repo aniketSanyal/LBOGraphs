@@ -39,6 +39,7 @@ load(range(2066581, 2066586), "main")         # SH-LT 4 blocks
 load(range(2066586, 2066591), "1blk")         # SH-LT 1 block
 load(range(2066597, 2066607), "main")         # osc, all modes, scale lr 1e-3
 load(range(2067101, 2067121), "lr2")          # LT and osc, all modes, scale lr 1e-2
+load(range(2074336, 2074346), "zero")         # osc, all modes, scale lr 1e-2, A_p = B_p = 0 at init
 
 
 def err(tag, s, m):
@@ -153,6 +154,26 @@ write("final.tex",
       "\n" + r"\cmidrule(lr){2-3}\cmidrule(lr){5-6}\cmidrule(lr){7-8}"
       "\n" + r"system & SFNO/FNO2d & FNO (1D) & 96 modes & 96, $10^{-3}$ & all, $10^{-2}$ & $10^{-3}$ & $10^{-2}$ \\",
       "lccccccc", rows, groups=[5])
+
+# ---- oscillatory kernel with zero init (A_p = B_p = 0), all modes, scale lr 1e-2 --------------------------
+rows = []
+for s in ALL:
+    vals = [err("main", s, geo(s)), err("lr2", s, "Ours-ED+skip-LT"), err("main", s, "Ours-ED+skip-osc"),
+            err("lr2", s, "Ours-ED+skip-osc"), err("zero", s, "Ours-ED+skip-osc")]
+    rows.append(row_line([label(s, True)] + bold_min(vals)))
+p = [R[("main", "Sphere/Pendulum", "SFNO")]["n_parameters"], R[("main", "Torus/Pendulum", "FNO2d")]["n_parameters"],
+     R[("lr2", "Sphere/Pendulum", "Ours-ED+skip-LT")]["n_parameters"],
+     R[("main", "Sphere/Pendulum", "Ours-ED+skip-osc")]["n_parameters"],
+     R[("lr2", "Sphere/Pendulum", "Ours-ED+skip-osc")]["n_parameters"],
+     R[("zero", "Sphere/Pendulum", "Ours-ED+skip-osc")]["n_parameters"]]
+rows.append(r"\midrule")
+rows.append(row_line([r"\textit{parameters}", f"\\textit{{{p[0]/1000:.0f}k / {p[1]/1000:.0f}k}}"]
+                     + [f"\\textit{{{x/1000:.1f}k}}" for x in p[2:]]))
+write("osc_zero.tex",
+      r" & baseline & LT (all modes) & \multicolumn{3}{c}{osc (all modes)} \\"
+      "\n" + r"\cmidrule(lr){3-3}\cmidrule(lr){4-6}"
+      "\n" + r"system & SFNO/FNO2d & $10^{-2}$ & $10^{-3}$ & $10^{-2}$ & $10^{-2}$, zero init \\",
+      "lccccc", rows, groups=[5])
 
 # ---- optimisation diagnostics ------------------------------------------------------------------------------
 rows = []
