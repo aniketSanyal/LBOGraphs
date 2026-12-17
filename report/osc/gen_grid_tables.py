@@ -29,10 +29,7 @@ OSC = "Ours-ED+skip-SHgrid-osc"
 
 # Runs that have not written a final JSON yet: value taken from the job's last
 # checkpoint. Shown with a dagger. Remove the entry once the JSON exists.
-PROVISIONAL = {
-    # job 2093213, preempted and requeued; checkpoint at epoch 780 of 1000
-    ("Diffusion", "Ours-ED+skip-SHgrid-LT"): {"grid_error": 0.0072, "mesh_error": 0.0148, "epoch": 780},
-}
+PROVISIONAL = {}
 
 R, ORACLE = {}, {}
 for f in sorted(glob.glob(os.path.join(RES, "grid_benchmark_noise_*.json"))):
@@ -97,8 +94,9 @@ HEADER = [
     "% Last row: Ours with the oscillatory kernel (Ours-ED+skip-SHgrid-osc) on Beam.",
     "% sc1 = transformer without the 2x down/upsampling. Bold = best per system.",
 ]
-DAGGER = "% $^\\dagger$ = run not finished; value from the last checkpoint ({}).".format(
-    ", ".join(f"{s}/{m} epoch {v['epoch']}" for (s, m), v in PROVISIONAL.items() if (s, m) not in R))
+PENDING = [f"{s}/{m} epoch {v['epoch']}" for (s, m), v in PROVISIONAL.items() if (s, m) not in R]
+DAGGER = ("% $^\\dagger$ = run not finished; value from the last checkpoint ({}).".format(", ".join(PENDING))
+          if PENDING else "% All runs finished (1000 epochs).")
 
 grid = HEADER + ["% Errors on 32 held-out grid samples, area-weighted.", DAGGER] + table("grid_error", False)
 mesh = HEADER + [

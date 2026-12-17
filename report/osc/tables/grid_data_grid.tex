@@ -5,14 +5,14 @@
 % Last row: Ours with the oscillatory kernel (Ours-ED+skip-SHgrid-osc) on Beam.
 % sc1 = transformer without the 2x down/upsampling. Bold = best per system.
 % Errors on 32 held-out grid samples, area-weighted.
-% $^\dagger$ = run not finished; value from the last checkpoint (Diffusion/Ours-ED+skip-SHgrid-LT epoch 780).
+% All runs finished (1000 epochs).
 \begin{tabular}{lcccccc}
 \toprule
 system & Ours & SFNO & S2Transf. & S2NTransf. & S2Transf.-sc1 & S2NTransf.-sc1 \\
 \midrule
 Sphere / Pendulum & \textbf{.0050} & .0057 & .0786 & .0774 & .0690 & .0641 \\
 Sphere / Duffing & \textbf{.0050} & .0064 & .0659 & .0632 & .0596 & .0524 \\
-Sphere / Diffusion & .0072$^\dagger$ & \textbf{.0013} & .0961 & .0667 & .111 & .0700 \\
+Sphere / Diffusion & .0064 & \textbf{.0013} & .0961 & .0667 & .111 & .0700 \\
 Sphere / React.-Diff. & .0065 & \textbf{.0020} & .107 & .0686 & .119 & .0764 \\
 Sphere / Beam & .430 & \textbf{.0025} & 1.18 & .996 & 1.11 & 1.18 \\
 \midrule

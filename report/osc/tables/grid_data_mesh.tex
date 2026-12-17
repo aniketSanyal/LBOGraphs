@@ -8,14 +8,14 @@
 % oracle = exact grid operator applied to the mesh test inputs (what a perfect grid-trained model would score).
 % Beam: the oracle error comes from the mesh's eigenvalues giving the wrong phase; a damped prediction
 % (e.g. Ours with the LT kernel, .56) scores below it without being better, so the Beam row is not bolded.
-% $^\dagger$ = run not finished; value from the last checkpoint (Diffusion/Ours-ED+skip-SHgrid-LT epoch 780).
+% All runs finished (1000 epochs).
 \begin{tabular}{lccccccc}
 \toprule
 system & Ours & SFNO & S2Transf. & S2NTransf. & S2Transf.-sc1 & S2NTransf.-sc1 & oracle \\
 \midrule
 Sphere / Pendulum & \textbf{.0271} & .0378 & .0981 & .103 & .0769 & .0777 & .0258 \\
 Sphere / Duffing & \textbf{.0274} & .0380 & .0867 & .0928 & .0695 & .0675 & .0258 \\
-Sphere / Diffusion & \textbf{.0148}$^\dagger$ & .0149 & .100 & .0685 & .110 & .0707 & .0132 \\
+Sphere / Diffusion & \textbf{.0144} & .0149 & .100 & .0685 & .110 & .0707 & .0132 \\
 Sphere / React.-Diff. & \textbf{.0147} & .0153 & .109 & .0721 & .119 & .0728 & .0134 \\
 Sphere / Beam & .560 & .781 & 1.19 & 1.02 & 1.13 & 1.14 & .782 \\
 \midrule
