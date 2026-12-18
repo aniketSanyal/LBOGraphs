@@ -1,0 +1,18 @@
+% Beam animation on the sphere. Needs \usepackage{animate} in the preamble.
+% Frames: fig/beam_anim/frame_0.png ... frame_20.png, written by beam_animation.py.
+% The animation plays in Adobe Acrobat/Reader, Okular and PDF-XChange; other viewers
+% (browsers, VS Code, macOS Preview) show only the first frame, so the static strip
+% (fig/beam_filmstrip.png) follows it.
+\begin{figure}[H]
+\centering
+\animategraphics[autoplay,loop,controls,width=\linewidth]{4}{fig/beam_anim/frame_}{0}{20}
+\caption{Beam on the sphere, one test sample, $t = 0 \dots 1$. Left: exact solution on the mesh. Middle: Ours ED+skip with learnable heat times (4 blocks). Right: Ours ED+skip with the oscillatory kernel, zero-initialised. Each model frame at time $t_k$ comes from a model trained to predict $u(t_k)$ from $u(0)$ with the protocol of the main experiments; the number under each panel is that frame's relative $L^2$ error. Shared colour scale.}
+\label{fig:beam-animation}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig/beam_filmstrip.png}
+\caption{Frames of figure~\ref{fig:beam-animation} at six times, for viewers without animation support.}
+\label{fig:beam-filmstrip}
+\end{figure}
